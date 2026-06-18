@@ -62,6 +62,13 @@ export const reportAPI = {
   downloadOrdersExcel: (params?: { from?: string; to?: string }) => api.get('/reports/orders/excel', { params, responseType: 'blob' }),
 }
 
+export const categoryAPI = {
+  getAll: () => api.get('/categories'),
+  create: (title: string) => api.post('/categories', { title }),
+  update: (id: string, title: string) => api.put(`/categories/${id}`, { title }),
+  delete: (id: string) => api.delete(`/categories/${id}`),
+}
+
 export const userAPI = {
   getAll: (params?: UserQueryParams) => api.get('/users', { params }),
   updateRole: (id: string, role: string) => api.put(`/users/${id}/role`, { role }),

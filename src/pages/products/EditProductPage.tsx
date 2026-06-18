@@ -1,51 +1,71 @@
 import { useEffect, useState, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
-import { productAPI } from '../../lib/api'
+import { productAPI, categoryAPI } from '../../lib/api'
 import { toast } from 'sonner'
 import { ArrowLeft, Upload, X } from 'lucide-react'
+
+interface Category {
+  _id: string
+  title: string
+}
+
+interface ProductImage {
+  url: string
+  filename: string
+  _id: string
+}
 
 interface ProductFormInputs {
   name: string
   description?: string
   price: number
-  discountPrice?: number
   stock: number
-  minStock?: number
+  lowStockThreshold?: number
+  unit?: string
+  category?: string
   isActive: boolean
-  isFeatured: boolean
 }
 
 export default function EditProductPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const [existingImages, setExistingImages] = useState<string[]>([])
+  const [existingImages, setExistingImages] = useState<ProductImage[]>([])
   const [newImages, setNewImages] = useState<File[]>([])
   const [newPreviews, setNewPreviews] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [fetching, setFetching] = useState(true)
+  const [categories, setCategories] = useState<Category[]>([])
   const fileRef = useRef<HTMLInputElement>(null)
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<ProductFormInputs>()
 
+  // Load categories and product in parallel
   useEffect(() => {
-    productAPI.getById(id).then((pRes) => {
-      const p = pRes.data.data
-      setExistingImages(p.images || [])
-      reset({
-        name: p.name,
-        description: p.description,
-        price: p.price,
-        discountPrice: p.discountPrice,
-        stock: p.stock,
-        minStock: p.minStock,
-        isActive: p.isActive,
-        isFeatured: p.isFeatured,
+    const fetchCategories = categoryAPI.getAll().then(res => res.data.data || []).catch(() => [])
+    const fetchProduct = productAPI.getById(id).then(res => res.data.data)
+
+    Promise.all([fetchCategories, fetchProduct])
+      .then(([cats, p]) => {
+        setCategories(cats)
+        setExistingImages(p.images || [])
+        reset({
+          name: p.name,
+          description: p.description,
+          price: p.price,
+          stock: p.stock,
+          lowStockThreshold: p.lowStockThreshold,
+          unit: p.unit,
+          // category may be an object (populated) or a plain ID string
+          category: typeof p.category === 'object' && p.category !== null ? (p.category as any)._id : p.category ?? '',
+          isActive: p.isActive,
+        })
       })
-    }).catch((err) => {
-      toast.error(err.message)
-      navigate('/products')
-    }).finally(() => setFetching(false))
+      .catch((err) => {
+        toast.error(err.message)
+        navigate('/products')
+      })
+      .finally(() => setFetching(false))
   }, [id])
 
   const handleFiles = (files: FileList | null) => {
@@ -63,9 +83,13 @@ export default function EditProductPage() {
     })
   }
 
-  const removeNewImage = (i) => {
+  const removeNewImage = (i: number) => {
     setNewImages(prev => prev.filter((_, idx) => idx !== i))
     setNewPreviews(prev => prev.filter((_, idx) => idx !== i))
+  }
+
+  const removeExistingImage = (i: number) => {
+    setExistingImages(prev => prev.filter((_, idx) => idx !== i))
   }
 
   const onSubmit = async (data: ProductFormInputs) => {
@@ -73,9 +97,9 @@ export default function EditProductPage() {
     try {
       const fd = new FormData()
       Object.entries(data).forEach(([k, v]) => {
-        if (v !== undefined) fd.append(k, String(v))
+        if (v !== undefined && v !== '') fd.append(k, String(v))
       })
-      existingImages.forEach(img => fd.append('existingImages', img))
+      existingImages.forEach(img => fd.append('existingImages', img.filename))
       newImages.forEach(f => fd.append('images', f))
       await productAPI.update(id, fd)
       toast.success('Product updated!')
@@ -111,6 +135,7 @@ export default function EditProductPage() {
         {/* Basic Info */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4">
           <h2 className="text-sm font-semibold text-gray-900">Basic Information</h2>
+
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">Product Name *</label>
             <input
@@ -119,6 +144,20 @@ export default function EditProductPage() {
             />
             {errors.name?.message && <p className="mt-1 text-xs text-red-600">{String(errors.name.message)}</p>}
           </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Category</label>
+            <select
+              {...register('category')}
+              className="w-full px-3 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
+            >
+              <option value="">— Select category —</option>
+              {categories.map(cat => (
+                <option key={cat._id} value={cat.title}>{cat.title}</option>
+              ))}
+            </select>
+          </div>
+
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">Description</label>
             <textarea
@@ -127,7 +166,6 @@ export default function EditProductPage() {
               className="w-full px-3 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm resize-none"
             />
           </div>
-
         </div>
 
         {/* Pricing & Stock */}
@@ -143,14 +181,16 @@ export default function EditProductPage() {
               />
               {errors.price?.message && <p className="mt-1 text-xs text-red-600">{String(errors.price.message)}</p>}
             </div>
+
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Discount Price (₹)</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Unit</label>
               <input
-                type="number"
-                {...register('discountPrice', { min: 0 })}
+                {...register('unit')}
+                placeholder="e.g. pcs, kg, litre"
                 className="w-full px-3 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
               />
             </div>
+
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1.5">Stock *</label>
               <input
@@ -160,11 +200,13 @@ export default function EditProductPage() {
               />
               {errors.stock?.message && <p className="mt-1 text-xs text-red-600">{String(errors.stock.message)}</p>}
             </div>
+
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Min Stock Alert</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Low Stock Threshold</label>
               <input
                 type="number"
-                {...register('minStock', { min: 0 })}
+                {...register('lowStockThreshold', { min: 0 })}
+                placeholder="10"
                 className="w-full px-3 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
               />
             </div>
@@ -180,15 +222,15 @@ export default function EditProductPage() {
               <p className="text-xs text-gray-500 mb-2">Current images</p>
               <div className="grid grid-cols-4 gap-3">
                 {existingImages.map((img, i) => (
-                  <div key={i} className="relative group">
+                  <div key={img._id ?? i} className="relative group">
                     <img
-                      src={`http://localhost:5000/uploads/${img}`}
+                      src={img.url}
                       alt=""
                       className="h-24 w-full rounded-lg object-cover border border-gray-100"
                     />
                     <button
                       type="button"
-                      onClick={() => setExistingImages(prev => prev.filter((_, idx) => idx !== i))}
+                      onClick={() => removeExistingImage(i)}
                       className="absolute top-1 right-1 h-5 w-5 bg-red-500 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
                     >
                       <X className="h-3 w-3 text-white" />
@@ -214,6 +256,7 @@ export default function EditProductPage() {
             className="hidden"
             onChange={(e) => handleFiles(e.target.files)}
           />
+
           {newPreviews.length > 0 && (
             <div className="grid grid-cols-4 gap-3">
               {newPreviews.map((src, i) => (
@@ -235,16 +278,10 @@ export default function EditProductPage() {
         {/* Options */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
           <h2 className="text-sm font-semibold text-gray-900 mb-4">Options</h2>
-          <div className="flex items-center gap-8">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" {...register('isActive')} className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" />
-              <span className="text-sm text-gray-700">Active (visible in store)</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" {...register('isFeatured')} className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" />
-              <span className="text-sm text-gray-700">Featured product</span>
-            </label>
-          </div>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" {...register('isActive')} className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" />
+            <span className="text-sm text-gray-700">Active (visible in store)</span>
+          </label>
         </div>
 
         <div className="flex items-center gap-3">

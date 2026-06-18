@@ -1,19 +1,24 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
-import { productAPI } from '../../lib/api'
+import { productAPI, categoryAPI } from '../../lib/api'
 import { toast } from 'sonner'
 import { ArrowLeft, Upload, X } from 'lucide-react'
+
+interface Category {
+  _id: string
+  title: string
+}
 
 interface ProductFormInputs {
   name: string
   description?: string
   price: number
-  discountPrice?: number
   stock: number
-  minStock?: number
+  lowStockThreshold?: number
+  unit?: string
+  category?: string
   isActive: boolean
-  isFeatured: boolean
 }
 
 export default function NewProductPage() {
@@ -21,13 +26,18 @@ export default function NewProductPage() {
   const [images, setImages] = useState<File[]>([])
   const [previews, setPreviews] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
+  const [categories, setCategories] = useState<Category[]>([])
   const fileRef = useRef<HTMLInputElement>(null)
 
   const { register, handleSubmit, formState: { errors } } = useForm<ProductFormInputs>({
-    defaultValues: { isActive: true, isFeatured: false }
+    defaultValues: { isActive: true }
   })
 
-
+  useEffect(() => {
+    categoryAPI.getAll()
+      .then(res => setCategories(res.data.data || []))
+      .catch(() => {})
+  }, [])
 
   const handleFiles = (files: FileList | null) => {
     if (!files) return
@@ -44,7 +54,7 @@ export default function NewProductPage() {
     })
   }
 
-  const removeImage = (i) => {
+  const removeImage = (i: number) => {
     setImages(prev => prev.filter((_, idx) => idx !== i))
     setPreviews(prev => prev.filter((_, idx) => idx !== i))
   }
@@ -54,7 +64,7 @@ export default function NewProductPage() {
     try {
       const fd = new FormData()
       Object.entries(data).forEach(([k, v]) => {
-        if (v !== undefined) fd.append(k, String(v))
+        if (v !== undefined && v !== '') fd.append(k, String(v))
       })
       images.forEach(f => fd.append('images', f))
       await productAPI.create(fd)
@@ -95,6 +105,19 @@ export default function NewProductPage() {
           </div>
 
           <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Category</label>
+            <select
+              {...register('category')}
+              className="w-full px-3 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm bg-white"
+            >
+              <option value="">— Select category —</option>
+              {categories.map(cat => (
+                <option key={cat._id} value={cat._id}>{cat.title}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">Description</label>
             <textarea
               {...register('description')}
@@ -103,13 +126,11 @@ export default function NewProductPage() {
               placeholder="Describe the product..."
             />
           </div>
-
         </div>
 
         {/* Pricing & Stock */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4">
           <h2 className="text-sm font-semibold text-gray-900">Pricing & Stock</h2>
-
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1.5">Price (₹) *</label>
@@ -121,15 +142,16 @@ export default function NewProductPage() {
               />
               {errors.price?.message && <p className="mt-1 text-xs text-red-600">{String(errors.price.message)}</p>}
             </div>
+
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Discount Price (₹)</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Unit</label>
               <input
-                type="number"
-                {...register('discountPrice', { min: 0 })}
+                {...register('unit')}
+                placeholder="e.g. pcs, kg, litre"
                 className="w-full px-3 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
-                placeholder="0"
               />
             </div>
+
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1.5">Stock *</label>
               <input
@@ -140,13 +162,14 @@ export default function NewProductPage() {
               />
               {errors.stock?.message && <p className="mt-1 text-xs text-red-600">{String(errors.stock.message)}</p>}
             </div>
+
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Min Stock Alert</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Low Stock Threshold</label>
               <input
                 type="number"
-                {...register('minStock', { min: 0 })}
-                className="w-full px-3 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
+                {...register('lowStockThreshold', { min: 0 })}
                 placeholder="10"
+                className="w-full px-3 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
               />
             </div>
           </div>
@@ -192,16 +215,10 @@ export default function NewProductPage() {
         {/* Options */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
           <h2 className="text-sm font-semibold text-gray-900 mb-4">Options</h2>
-          <div className="flex items-center gap-8">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" {...register('isActive')} className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" />
-              <span className="text-sm text-gray-700">Active (visible in store)</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" {...register('isFeatured')} className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" />
-              <span className="text-sm text-gray-700">Featured product</span>
-            </label>
-          </div>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" {...register('isActive')} className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" />
+            <span className="text-sm text-gray-700">Active (visible in store)</span>
+          </label>
         </div>
 
         <div className="flex items-center gap-3">

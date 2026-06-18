@@ -12,6 +12,7 @@ import OrderDetailPage from './pages/orders/OrderDetailPage'
 import InventoryPage from './pages/InventoryPage'
 import UsersPage from './pages/UsersPage'
 import ReportsPage from './pages/ReportsPage'
+import CategoriesPage from './pages/categories/CategoriesPage'
 
 function ProtectedRoute({ children }) {
   const { user, token } = useAuthStore()
@@ -36,6 +37,7 @@ export default function App() {
           <Route path="inventory" element={<InventoryPage />} />
           <Route path="users" element={<UsersPage />} />
           <Route path="reports" element={<ReportsPage />} />
+          <Route path="categories" element={<CategoriesPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

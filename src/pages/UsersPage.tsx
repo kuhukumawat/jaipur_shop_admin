@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { userAPI } from '../lib/api'
 import { toast } from 'sonner'
 import { Users, Search, Trash2, Shield, ShieldOff } from 'lucide-react'
+import ConfirmDialog from '../components/shared/ConfirmDialog'
 
 export default function UsersPage() {
   const [users, setUsers] = useState([])
@@ -10,6 +11,14 @@ export default function UsersPage() {
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [updating, setUpdating] = useState(null)
+  const [confirmDialog, setConfirmDialog] = useState<{
+    open: boolean
+    title: string
+    message: string
+    confirmLabel: string
+    danger: boolean
+    onConfirm: () => void
+  }>({ open: false, title: '', message: '', confirmLabel: 'Confirm', danger: true, onConfirm: () => {} })
   const limit = 15
 
   const fetchUsers = useCallback(async () => {
@@ -27,19 +36,28 @@ export default function UsersPage() {
 
   useEffect(() => { fetchUsers() }, [fetchUsers])
 
-  const toggleRole = async (user) => {
+  const toggleRole = (user) => {
     const newRole = user.role === 'admin' ? 'user' : 'admin'
-    if (!window.confirm(`Change role to "${newRole}" for ${user.name}?`)) return
-    setUpdating(user._id + '-role')
-    try {
-      const res = await userAPI.updateRole(user._id, newRole)
-      setUsers(prev => prev.map(u => u._id === user._id ? res.data.data : u))
-      toast.success('Role updated')
-    } catch (err) {
-      toast.error(err.message)
-    } finally {
-      setUpdating(null)
-    }
+    setConfirmDialog({
+      open: true,
+      title: 'Change Role',
+      message: `Change role to "${newRole}" for ${user.name}?`,
+      confirmLabel: 'Change Role',
+      danger: false,
+      onConfirm: async () => {
+        setConfirmDialog(prev => ({ ...prev, open: false }))
+        setUpdating(user._id + '-role')
+        try {
+          const res = await userAPI.updateRole(user._id, newRole)
+          setUsers(prev => prev.map(u => u._id === user._id ? res.data.data : u))
+          toast.success('Role updated')
+        } catch (err) {
+          toast.error(err.message)
+        } finally {
+          setUpdating(null)
+        }
+      },
+    })
   }
 
   const toggleStatus = async (user) => {
@@ -55,15 +73,24 @@ export default function UsersPage() {
     }
   }
 
-  const deleteUser = async (user) => {
-    if (!window.confirm(`Delete user "${user.name}"? This cannot be undone.`)) return
-    try {
-      await userAPI.delete(user._id)
-      toast.success('User deleted')
-      fetchUsers()
-    } catch (err) {
-      toast.error(err.message)
-    }
+  const deleteUser = (user) => {
+    setConfirmDialog({
+      open: true,
+      title: 'Delete User',
+      message: `Are you sure you want to delete "${user.name}"? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      danger: true,
+      onConfirm: async () => {
+        setConfirmDialog(prev => ({ ...prev, open: false }))
+        try {
+          await userAPI.delete(user._id)
+          toast.success('User deleted')
+          fetchUsers()
+        } catch (err) {
+          toast.error(err.message)
+        }
+      },
+    })
   }
 
   const totalPages = Math.ceil(total / limit)
@@ -201,6 +228,16 @@ export default function UsersPage() {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmDialog.open}
+        title={confirmDialog.title}
+        message={confirmDialog.message}
+        confirmLabel={confirmDialog.confirmLabel}
+        danger={confirmDialog.danger}
+        onConfirm={confirmDialog.onConfirm}
+        onCancel={() => setConfirmDialog(prev => ({ ...prev, open: false }))}
+      />
     </div>
   )
 }

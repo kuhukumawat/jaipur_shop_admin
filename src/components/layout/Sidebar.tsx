@@ -2,12 +2,13 @@ import { useState } from 'react'
 import { NavLink, Link } from 'react-router-dom'
 import {
   LayoutDashboard, Package, ShoppingCart, Boxes,
-  Users, FileSpreadsheet, ChevronLeft, ChevronRight, Store
+  Users, FileSpreadsheet, ChevronLeft, ChevronRight, Store, LayoutList
 } from 'lucide-react'
 
 const navItems = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/products', label: 'Products', icon: Package },
+  { to: '/categories', label: 'Categories', icon: LayoutList },
   { to: '/orders', label: 'Orders', icon: ShoppingCart },
   { to: '/inventory', label: 'Inventory', icon: Boxes },
   { to: '/users', label: 'Users', icon: Users },
@@ -41,10 +42,9 @@ export default function Sidebar() {
             end={item.end}
             title={collapsed ? item.label : undefined}
             className={({ isActive }) =>
-              `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
-                isActive
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+              `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${isActive
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-400 hover:bg-slate-800 hover:text-white'
               } ${collapsed ? 'justify-center px-0' : ''}`
             }
           >
